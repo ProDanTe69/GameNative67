@@ -438,6 +438,13 @@ object PrefManager {
             setPref(PULSEAUDIO_LOW_LATENCY, value)
         }
 
+    private val GNAUDIO_LOW_LATENCY = booleanPreferencesKey("gnaudio_low_latency")
+    var gnaudioLowLatency: Boolean
+        get() = getPref(GNAUDIO_LOW_LATENCY, false)
+        set(value) {
+            setPref(GNAUDIO_LOW_LATENCY, value)
+        }
+
     private val UBISOFT_CLOUD_SAVE_UPLOADS = booleanPreferencesKey("ubisoft_cloud_save_uploads")
     var ubisoftCloudSaveUploads: Boolean
         get() = getPref(UBISOFT_CLOUD_SAVE_UPLOADS, false)
@@ -724,13 +731,6 @@ object PrefManager {
         get() = getPref(FASTER_EXTERNAL_LOADING, false)
         set(value) {
             setPref(FASTER_EXTERNAL_LOADING, value)
-        }
-
-    private val DISABLE_LIBREDIRECT = booleanPreferencesKey("disable_libredirect")
-    var disableLibredirect: Boolean
-        get() = getPref(DISABLE_LIBREDIRECT, false)
-        set(value) {
-            setPref(DISABLE_LIBREDIRECT, value)
         }
 
     private val SUSPEND_POLICY = stringPreferencesKey("suspend_policy")
@@ -2120,6 +2120,11 @@ object PrefManager {
         get() = getPref(POWER_CONTROL_DEFAULT_ENABLED, DeviceGate.isDeviceSupported())
         set(value) { setPref(POWER_CONTROL_DEFAULT_ENABLED, value) }
 
+    // Setting that Toggles internal banner for Launcher that bypasses Connectivity notifications.
+    private val ENABLE_NETWORK_LAUNCHER_CONNECTIVITY_NOTIFICATION = booleanPreferencesKey("enable_network_launcher_connectivity_notification")
+    var enable_network_launcher_connectivity_notification: Boolean
+        get() = getPref(ENABLE_NETWORK_LAUNCHER_CONNECTIVITY_NOTIFICATION, true)
+        set(value) { setPref(ENABLE_NETWORK_LAUNCHER_CONNECTIVITY_NOTIFICATION, value) }
     private val SHARED_SHADER_CACHE = booleanPreferencesKey("shared_shader_cache")
     var sharedShaderCache: Boolean
         get() = getPref(SHARED_SHADER_CACHE, true)
