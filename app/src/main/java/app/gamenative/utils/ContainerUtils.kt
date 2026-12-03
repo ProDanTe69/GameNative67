@@ -384,8 +384,10 @@ object ContainerUtils {
             execArgs = container.execArgs,
             executablePath = container.executablePath,
             showFPS = false,
-            launchRealSteam = container.isLaunchRealSteam,
-            launchBionicSteam = container.isLaunchBionicSteam,
+            launchRealSteam = container.isLaunchRealSteamSetting,
+            launchBionicSteam = container.isLaunchBionicSteamSetting,
+            enableAnticheat = container.isEnableAnticheat,
+            anticheatUserSet = container.isAnticheatUserSet,
             allowSteamUpdates = container.isAllowSteamUpdates,
             steamType = container.getSteamType(),
             cpuList = container.cpuList,
@@ -710,6 +712,11 @@ object ContainerUtils {
                 "wincomponents" -> value?.let { updatedData.copy(wincomponents = it as? String ?: updatedData.wincomponents) } ?: updatedData
                 "videoMemorySize" -> value?.let { updatedData.copy(videoMemorySize = it as? String ?: updatedData.videoMemorySize) } ?: updatedData
                 "launchBionicSteam" -> value?.let { updatedData.copy(launchBionicSteam = it as? Boolean ?: updatedData.launchBionicSteam) } ?: updatedData
+                // a known config only offers the x86-64 switch; the user's own choice stays
+                "enableAnticheat" -> (value as? Boolean)
+                    ?.takeUnless { updatedData.anticheatUserSet }
+                    ?.let { updatedData.copy(enableAnticheat = it) }
+                    ?: updatedData
                 "launchRealSteam" -> value?.let { updatedData.copy(launchRealSteam = it as? Boolean ?: updatedData.launchRealSteam) } ?: updatedData
                 "steamType" -> value?.let { updatedData.copy(steamType = (it as? String)?.takeIf { s -> s.isNotBlank() } ?: updatedData.steamType) } ?: updatedData
                 "displayServer" -> value?.let { updatedData.copy(displayServer = it as? String ?: updatedData.displayServer) } ?: updatedData
@@ -767,8 +774,9 @@ object ContainerUtils {
         val previousSteamOfflineMode: Boolean = container.isSteamOfflineMode()
 
         val previousUnpackFiles: Boolean = container.isUnpackFiles
-        val previousLaunchBionicSteam: Boolean = container.isLaunchBionicSteam
-        val previousLaunchRealSteam: Boolean = container.isLaunchRealSteam
+        val previousLaunchBionicSteam: Boolean = container.isLaunchBionicSteamSetting
+        val previousLaunchRealSteam: Boolean = container.isLaunchRealSteamSetting
+        val previousAnticheat: Boolean = container.isAnticheatEnabled
         val userRegFile = File(container.rootDir, ".wine/user.reg")
         WineRegistryEditor(userRegFile).use { registryEditor ->
             registryEditor.setStringValue("Software\\Wine\\Direct3D", "renderer", containerData.renderer)
@@ -815,8 +823,11 @@ object ContainerUtils {
         container.isShowFPS = false
         container.isLaunchRealSteam = containerData.launchRealSteam
         container.isLaunchBionicSteam = containerData.launchBionicSteam
+        container.isEnableAnticheat = containerData.enableAnticheat
+        container.isAnticheatUserSet = containerData.anticheatUserSet
         if (previousLaunchBionicSteam != containerData.launchBionicSteam ||
-            previousLaunchRealSteam != containerData.launchRealSteam) {
+            previousLaunchRealSteam != containerData.launchRealSteam ||
+            previousAnticheat != container.isAnticheatEnabled) {
             container.setNeedsUnpacking(true)
         }
         container.isAllowSteamUpdates = containerData.allowSteamUpdates
