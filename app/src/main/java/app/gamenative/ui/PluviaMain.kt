@@ -207,7 +207,7 @@ private var workshopUpdateDeferred: CompletableDeferred<Boolean>? = null
 private var steamUpdateDeferred: CompletableDeferred<Boolean>? = null
 
 /** Valve Windows client tree (build 1788652215, 2026-09-03) + headless steam.exe for Real Steam mode; see extractSteamFiles. */
-const val REAL_STEAM_CLIENT_ARCHIVE = "steamhost-20261130.2.tzst"
+const val REAL_STEAM_CLIENT_ARCHIVE = "steamhost-20261204.tzst"
 
 /** gbe_fork release-2026_09_27 experimental steamclient + ColdClientLoader, plus StubDRM64; see SteamUtils.replaceSteamclientDll. */
 const val STEAM_EMULATOR_ARCHIVE = "experimental-drm-20261029.tzst"
@@ -551,7 +551,7 @@ fun PluviaMain(
 
     // Check for updates on app start
     LaunchedEffect(Unit) {
-        if (BuildConfig.MODERN_ANDROID || BuildConfig.XR_BUILD) return@LaunchedEffect
+        if (BuildConfig.MODERN_ANDROID) return@LaunchedEffect
         val checkedUpdateInfo = UpdateChecker.checkForUpdate(context)
         if (checkedUpdateInfo != null) {
             val appVersionCode = BuildConfig.VERSION_CODE
@@ -571,7 +571,8 @@ fun PluviaMain(
         if (SteamService.keepAlive && requestedGameId != null && ActiveGameRegistry.get()?.appId == requestedGameId) {
             Timber.i("[PluviaMain]: Game $resolvedAppId already running; bringing XServer screen forward")
             viewModel.setLoadingDialogVisible(false)
-            if (navController.currentDestination?.route != PluviaScreen.XServer.route) {
+            val currentRoute = navController.currentDestination?.route
+            if (currentRoute != PluviaScreen.XServer.route && currentRoute != PluviaScreen.WebView.route) {
                 navController.navigate(PluviaScreen.XServer.route)
             }
         } else {

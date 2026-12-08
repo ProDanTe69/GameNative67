@@ -73,8 +73,8 @@ android {
         buildConfigField("boolean", "XR_BUILD", "false")
         buildConfigField("boolean", "MODERN_XR", "false")
 
-        versionCode = (project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull() ?: 24
-        versionName = (project.findProperty("APP_VERSION_NAME") as String?) ?: "1.4.1-prerelease"
+        versionCode = (project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull() ?: 30
+        versionName = (project.findProperty("APP_VERSION_NAME") as String?) ?: "1.4.2"
 
         buildConfigField("boolean", "GOLD", "false")
         fun secret(name: String) =

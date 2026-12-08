@@ -99,6 +99,8 @@ import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
+import app.gamenative.neuralscale.NeuralScalePayload
+import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.SteamBootstrap
 import app.gamenative.data.GameSource
 import app.gamenative.data.GyroSettings
@@ -193,6 +195,7 @@ import app.gamenative.utils.OpenALRedist
 import app.gamenative.utils.OptimizeState
 import app.gamenative.utils.PhysXLayout
 import app.gamenative.utils.SteamUtils
+import app.gamenative.utils.VcSideBySide
 import app.gamenative.utils.WineMono
 import app.gamenative.utils.WineMsiCache
 import app.gamenative.utils.downloader.WinComponentDownloader
@@ -2612,6 +2615,15 @@ fun XServerScreen(
                                     }
                                 }
                             }
+                            if (NeuralscaleSettings.enabled(container)) {
+                                runCatching { runBlocking { NeuralScalePayload.ensure(context) } }
+                                    .onFailure {
+                                        Timber.w(
+                                            it,
+                                            "NeuralScale payload unavailable; launching without the upscaler",
+                                        )
+                                    }
+                            }
                             if (xServerState.value.audioDriver == Container.AUDIO_DRIVER_GNAUDIO) {
                                 GameNativeAudio.install(context, container, xServerState.value.wineInfo)
                             } else {
@@ -4810,6 +4822,7 @@ private fun setupXEnvironment(
                 FossilizeManager.prepareBeforeLaunch(context, container, guestProgramLauncherComponent) { launchCancel.get() }
             }
             if (preInstallCommands.isNotEmpty()) {
+                PreInstallSteps.beforeStep(container, preInstallCommands.first().marker)
                 BootProgress.phase(BootProgress.Phase.PREREQS, "1/${preInstallCommands.size}")
             } else if (container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM && !bootToContainer) {
                 PluviaApp.events.emit(AndroidEvent.SetBootingSplashText(context.getString(R.string.steam_starting)))
@@ -4952,6 +4965,11 @@ private fun setupXEnvironment(
                 Timber.w("Ignoring pre-install step termination of a previous game session (status %d)", status)
                 return@setTerminationCallback
             }
+            // A step the player quit is not done: its marker stays off, so the next launch runs it again.
+            if (launchCancel.get()) {
+                Timber.i("Launch exited during pre-install step %s", remaining.first().marker.name)
+                return@setTerminationCallback
+            }
             val current = remaining.first()
             PreInstallSteps.markStepDone(container, current.marker)
             guestProgramLauncherComponent.setPreUnpack(null)
@@ -4960,7 +4978,9 @@ private fun setupXEnvironment(
             } catch (e: Exception) {
                 Timber.w(e, "wineserver -k between pre-install steps (non-fatal)")
             }
-            val nextRemaining = remaining.drop(1)
+            PreInstallSteps.afterStep(container, current.marker)
+            val nextRemaining = remaining.drop(1).filterNot { PreInstallSteps.isDone(container, it.marker) }
+            nextRemaining.firstOrNull()?.let { PreInstallSteps.beforeStep(container, it.marker) }
             if (nextRemaining.isEmpty() && container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM && !bootToContainer) {
                 PluviaApp.events.emit(AndroidEvent.SetBootingSplashText(context.getString(R.string.steam_starting)))
                 SteamHostStatusWatch.start(context, ImageFs.find(context), onGameLaunchError)
@@ -5620,6 +5640,7 @@ private fun getWineStartCommand(
             envVars.put("PROTON_DISABLE_LSTEAMCLIENT", "1")
             envVars.put("PROTON_LIMIT_ADDRESS_SPACE", "1")
             if (offline || container.isSteamOfflineMode) envVars.put("STEAMHOST_OFFLINE", "1")
+            envVars.put("STEAMHOST_PERSONA_STATE", PrefManager.personaState.code().toString())
             envVars.put("STEAMHOST_ACCOUNT", PrefManager.username)
             envVars.put("STEAMHOST_TOKEN", SteamHostAuth.seal(context.packageName, PrefManager.refreshToken))
             envVars.put("STEAMHOST_STEAMID64", PrefManager.steamUserSteamId64.toString())
@@ -5795,6 +5816,7 @@ private fun exit(
                 .onFailure { Timber.w(it, "Code cache compile could not start") }
             // Read before the map upload deletes the maps it sent.
             val codePages = runCatching { FexCodePages.collect(appContext, container) }.getOrNull()
+            app.gamenative.utils.RuntimeCapture.removePlaced(container)
             runCatching { FexCodeMaps.uploadAfterSession(appContext, container, appId, sessionLengthSec) }
                 .onFailure { Timber.w(it, "Code map upload failed") }
             runCatching { FexCodePages.uploadAfterSession(appContext, container, appId, codePages) }
@@ -6323,6 +6345,9 @@ private suspend fun setupWineSystemFiles(
 
     // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
     CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
+
+    // VC++ 2005/2008 OpenMP and MFC DLLs only initialize when loaded through their SxS assembly.
+    VcSideBySide.ensureInstalled(File(container.rootDir, ".wine/drive_c/windows"))
 
     // The EOS overlay's CEF browser needs RpcSs and BITS: without them it
     // crash-loops and EOS login fails. Force normal services only for containers

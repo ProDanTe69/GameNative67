@@ -70,7 +70,8 @@ class LinuxFexHybridLaunchTest {
         assertEquals("A:\\;C:\\Program Files (x86)\\Steam\\steamapps\\common\\Tropics\\", env.get("WINE_HYBRID_X64_EXES"))
         assertEquals("0", env.get("WINEESYNC"))
         assertEquals("0", env.get("WINEFSYNC"))
-        assertEquals("1", env.get("PROTON_NO_NTSYNC"))
+        assertFalse(env.has("PROTON_NO_NTSYNC"))
+        assertEquals("1", env.get("PROTON_NO_KERNEL_NTSYNC"))
 
         assertTrue(container.isLaunchRealSteam)
         assertFalse(container.isLaunchBionicSteam)

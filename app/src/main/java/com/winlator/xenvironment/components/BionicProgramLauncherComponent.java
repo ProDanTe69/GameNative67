@@ -26,7 +26,9 @@ import app.gamenative.utils.FexCodeCaches;
 import app.gamenative.utils.FexCodeMaps;
 import app.gamenative.utils.LsfgQuickMenuHelper;
 import app.gamenative.shadercache.FossilizeManager;
+import app.gamenative.neuralscale.NeuralscaleSettings;
 import app.gamenative.utils.LsfgVkManager;
+import app.gamenative.utils.RuntimeCapture;
 import com.winlator.box86_64.Box86_64Preset;
 import com.winlator.box86_64.Box86_64PresetManager;
 import com.winlator.container.Container;
@@ -480,6 +482,11 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             for (java.util.Map.Entry<String, String> option : FexCodeMaps.captureOptions().entrySet()) {
                 envVars.put(option.getKey(), option.getValue());
             }
+            if (gameStart && container != null) {
+                for (java.util.Map.Entry<String, String> option : RuntimeCapture.prepareLaunch(context, container).entrySet()) {
+                    envVars.put(option.getKey(), option.getValue());
+                }
+            }
         }
 
         // The Steam client and launcher helpers keep code caching off but write code maps with the same options.
@@ -528,6 +535,12 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         }
 
         FossilizeManager.applyLaunchEnv(context, container, envVars);
+        NeuralscaleSettings.apply(
+                container,
+                context.getFilesDir(),
+                envVars,
+                context.getApplicationInfo().nativeLibraryDir,
+                context);
 
         try {
             ContainerOverlay.applyBionicLaunchEnv(context, container, envVars);
