@@ -461,6 +461,16 @@
     <string name="library_game_not_found">Игра не найдена</string>
     <string name="epic_integration_title">Интеграция Epic Games</string>
     <string name="epic_login_cancel">Отмена</string>
+    <string name="epic_terms_eula_title">Примите лицензионное соглашение Epic</string>
+    <string name="epic_terms_eula_message">Epic Games требует принять Лицензионное соглашение с конечным пользователем, прежде чем продолжить.</string>
+    <string name="epic_terms_privacy_title">Примите политику конфиденциальности Epic</string>
+    <string name="epic_terms_privacy_message">Epic Games требует принять Политику конфиденциальности, прежде чем продолжить.</string>
+    <string name="epic_terms_read">Прочитать документ</string>
+    <string name="epic_terms_accept">Принять</string>
+    <string name="epic_terms_website_title">Завершите на сайте Epic</string>
+    <string name="epic_terms_website_message">Epic Games требует выполнить действие в вашей учетной записи, прежде чем продолжить. Откройте сайт Epic, войдите, следуйте инструкциям и повторите попытку.</string>
+    <string name="epic_terms_open_website">Открыть сайт Epic</string>
+    <string name="epic_agreement_message">Epic Games требует принять это соглашение перед игрой.</string>
     <string name="epic_login_success_title">Вход выполнен успешно</string>
     <string name="epic_logout_confirm">Выход</string>
     <string name="epic_logout_confirm_message">Это удалит ваши учётные данные Epic Games и очистит вашу библиотеку Epic Games с этого устройства. Вы можете войти снова в любое время.</string>
@@ -3456,6 +3466,9 @@ https://gamenative.app
     <string name="support_wait_title">Ожидание ответа «Помощь AI»</string>
     <string name="support_wait_text">Отчёт отправлен. Мы сообщим, когда ответ будет готов.</string>
     <string name="support_wait_stop">Остановить</string>
+    <string name="save_upload_waiting">Ожидание подключения для загрузки сохранения</string>
+    <string name="save_upload_uploading">Загрузка сохранения</string>
+    <string name="save_upload_cancel">Отменить загрузку</string>
     <string name="support_reply_ready_tap">Нажмите, чтобы прочитать.</string>
     <string name="support_notify_me">Уведомить, когда придёт ответ</string>
     <string name="support_files_listing">Список папки: %1$s</string>
