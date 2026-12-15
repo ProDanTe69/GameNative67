@@ -2258,7 +2258,7 @@ fun XServerScreen(
                 val renderer = this.renderer
                 if (!useGLRenderer && renderer is VulkanRenderer) {
                     renderer.setFrameGenerationArmed(isLsfgAvailable)
-                    val pm = container.rendererPresentMode.ifEmpty { "fifo" }
+                    val pm = if (isLsfgAvailable && LsfgVkManager.isNativeBackend(container)) LsfgVkManager.presentMode(container) else container.rendererPresentMode.ifEmpty { "fifo" }
                     val vkMode = when (pm.lowercase(Locale.getDefault())) {
                         "mailbox" -> 1
                         "immediate" -> 0
