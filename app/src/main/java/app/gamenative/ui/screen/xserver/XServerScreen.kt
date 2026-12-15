@@ -99,6 +99,7 @@ import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
+import app.gamenative.neuralscale.NeuralScaleNpu
 import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.SteamBootstrap
@@ -127,6 +128,7 @@ import app.gamenative.powercontrol.ContainerAffinity
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.powercontrol.metrics.SessionPerfSampler
 import app.gamenative.service.AchievementWatcher
+import app.gamenative.service.GameKeyboardRequestWatcher
 import app.gamenative.service.SteamHostAchievementPoller
 import app.gamenative.service.SteamService
 import app.gamenative.service.ea.EaLaunchSupport
@@ -1312,7 +1314,7 @@ fun XServerScreen(
     }
 
     val dismissOverlayMenu: () -> Unit = {
-        if (!ui.keyboardRequestedFromOverlay) {
+        if (!ui.keyboardRequestedFromOverlay && !GameKeyboardRequestWatcher.keyboardOpenedForGame) {
             ui.imeInputReceiver?.hideKeyboard()
         }
         ui.shouldForceResumeOnMenuClose = ui.keyboardRequestedFromOverlay && manualResumeMode && !ui.keepPausedForEditor
@@ -2619,6 +2621,13 @@ fun XServerScreen(
                             }
                             if (NeuralscaleSettings.enabled(container)) {
                                 runCatching { runBlocking { NeuralScalePayload.ensure(context) } }
+                                    .onSuccess { payloadDir ->
+                                        val filesDir = payloadDir.parentFile ?: context.filesDir
+                                        if (NeuralscaleSettings.isNpu(NeuralscaleSettings.effectiveBackend(container, filesDir))) {
+                                            NeuralScaleNpu.enable(payloadDir)
+                                            if (launchCancel.get()) NeuralScaleNpu.endSession()
+                                        }
+                                    }
                                     .onFailure {
                                         Timber.w(
                                             it,
@@ -2740,6 +2749,8 @@ fun XServerScreen(
                             } catch (cleanupEx: Exception) {
                                 Timber.e(cleanupEx, "Error cleaning up environment after setup failure")
                             }
+                            runCatching { NeuralScaleNpu.endSession() }
+                                .onFailure { Timber.w(it, "Error releasing NPU session after setup failure") }
                             PluviaApp.xEnvironment = null
                             if (!launchCancel.get()) onGameLaunchError?.invoke("Failed to setup wine: ${e.message}")
                         } finally {
@@ -3463,6 +3474,8 @@ fun XServerScreen(
             },
         )
     }
+
+    GameKeyboardRequestHost(ui, view, showSoftKeyboard)
 
     if (ui.showShooterModeDialog) {
         app.gamenative.ui.component.dialog.ShooterModeSettingsDialog(
@@ -5109,6 +5122,7 @@ private fun setupXEnvironment(
         val gameIdInt = ContainerUtils.extractGameIdFromContainerId(appId)
         if (gameIdInt != null && !bootToContainer) {
             PluviaApp.steamHostAchievementPoller = SteamHostAchievementPoller(gameIdInt, context).also { it.start() }
+            if (container.isOpenKeyboardOnGameRequest) GameKeyboardRequestWatcher.start()
         }
     } else if (gameSource == GameSource.STEAM) {
         Timber.tag("achievements").d("Setting up achievements for Steam appID=$appId...")
@@ -5671,6 +5685,7 @@ private fun getWineStartCommand(
                 envVars.put("STEAMHOST_LAUNCH_PARAMS", "-forceLauncherPath \"$launcher\" -skipInstallers")
             }
             if (SteamUtils.isSteamInputEnabled(container, gameId)) envVars.put("STEAMHOST_STEAMINPUT", "1")
+            if (container.isOpenKeyboardOnGameRequest) envVars.put("STEAMHOST_GAMEPAD_KEYBOARD", "1")
             Timber.i("Real-Steam via steamhost: game=$gameCmd dir=$gameDir option=$launchOption")
             "\"C:\\\\Program Files (x86)\\\\Steam\\\\steam.exe\""
         } else {
