@@ -811,6 +811,9 @@
     <string name="allow_steam_updates">Consenti aggiornamenti Steam</string>
     <string name="allow_steam_updates_description">Aggiorna Steam all\'ultima versione. Riduce significativamente le prestazioni.</string>
     <string name="steam_type">Tipo Steam</string>
+    <string name="open_keyboard_on_game_request">Apri la tastiera quando il gioco lo chiede</string>
+    <string name="open_keyboard_on_game_request_description">Mostra la tastiera su schermo o una casella di testo quando il gioco richiede di scrivere</string>
+    <string name="game_text_input_title">Inserisci testo</string>
 
     <!-- Container Configuration: Graphics -->
     <string name="graphics_driver">Driver Grafico</string>
@@ -3570,11 +3573,6 @@
     <string name="neuralscale_npu_unavailable">Questo dispositivo non riesce a raggiungere un nodo di calcolo Hexagon, quindi le opzioni NPU sono nascoste.</string>
     <string name="neuralscale_full_gpu_withdrawn">FSR 4.1 Full è stato ritirato su questo dispositivo, quindi viene usato FSR 4.1 Lite.</string>
     <string name="neuralscale_no_game_api">Nessuna chiamata DLSS, XeSS o FSR rilevata, quindi l’upscaler nativo non è utilizzabile su questo gioco.</string>
-    <string name="neuralscale_no_resolution">FSR 4 esegue il rendering a un %1$s fisso, quindi non compare a questa dimensione dello schermo.</string>
-    <string name="neuralscale_sync">Sincronizzazione NPU</string>
-    <string name="neuralscale_sync_async">Asincrono</string>
-    <string name="neuralscale_sync_sync">Sincrono</string>
-    <string name="neuralscale_sync_description">Attende ogni inferenza IA invece di procedere un fotogramma avanti.</string>
     <string name="neuralscale_sharpness">Nitidezza</string>
     <string name="neuralscale_spoof">GPU dichiarata</string>
     <string name="neuralscale_spoof_off">Dispositivo (nessuna emulazione)</string>
