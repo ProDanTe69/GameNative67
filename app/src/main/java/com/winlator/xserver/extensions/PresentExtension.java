@@ -68,6 +68,9 @@ public class PresentExtension implements Extension {
 
     private final java.util.concurrent.ConcurrentHashMap<Integer, PendingIdle> pendingIdles =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<Integer, PendingIdle> heldIdles =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    
 
     private volatile android.view.Choreographer choreographer = null;
     private volatile boolean choreographerChecked = false;
@@ -89,6 +92,8 @@ public class PresentExtension implements Extension {
             cpuPacerThread.interrupt();
             cpuPacerThread = null;
         }
+            heldIdles.clear();
+
     }
 
     private android.view.Choreographer tryGetChoreographer(VulkanRenderer renderer) {
@@ -255,7 +260,12 @@ public class PresentExtension implements Extension {
     public void onClientDisconnected(XClient client) {
         synchronized (events) {
             for (int i = events.size() - 1; i >= 0; i--) {
-                if (events.valueAt(i).client == client) events.removeAt(i);
+                                Event e = events.valueAt(i);
+                if (e.client == client) {
+                    heldIdles.remove(e.window.id);
+                    events.removeAt(i);
+                }
+
             }
         }
     }
@@ -348,8 +358,20 @@ public class PresentExtension implements Extension {
             } else if (vr != null && window.attributes.isMapped()) {
                 sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.COPY, ust, msc);
                 vr.onUpdateWindowContentDirect(window, pixmap.drawable, xOff, yOff);
-                if (targetFps > 0) scheduleIdleNotify(window, pixmap, serial, idleFence, targetFps, vr);
-                else sendIdleNotify(window, pixmap, serial, idleFence);
+                                if (targetFps > 0) {
+                    PendingIdle prev = heldIdles.remove(window.id);
+                    if (prev != null) sendIdleNotify(prev.window, prev.pixmap, prev.serial, prev.idleFence);
+                    scheduleIdleNotify(window, pixmap, serial, idleFence, targetFps, vr);
+                } else if (vr.isFrameGenerationEnabled() && pixmap.drawable.getTexture() instanceof GPUImage) {
+                    PendingIdle prev = heldIdles.put(window.id,
+                            new PendingIdle(window, pixmap, serial, idleFence, 0, 0));
+                    if (prev != null) sendIdleNotify(prev.window, prev.pixmap, prev.serial, prev.idleFence);
+                } else {
+                    PendingIdle prev = heldIdles.remove(window.id);
+                    if (prev != null) sendIdleNotify(prev.window, prev.pixmap, prev.serial, prev.idleFence);
+                    sendIdleNotify(window, pixmap, serial, idleFence);
+                }
+
             } else {
                 // GL Renderer
                 content.copyArea((short)0, (short)0, xOff, yOff,
