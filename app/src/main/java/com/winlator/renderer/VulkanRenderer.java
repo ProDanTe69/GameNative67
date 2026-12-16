@@ -194,7 +194,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private native void nativeSetFrameGenerationMode(long handle, int multiplier, int targetRate, int flowScalePct);
     private native long nativeGetPresentedFrameCount(long handle);
 
-    private boolean frameGenEnabled = false;
+    private volatile boolean frameGenEnabled = false;
     private int frameGenMultiplier = 2;
     private int frameGenTargetRate = 0;
     private int frameGenFlowScalePct = 70;
@@ -907,7 +907,9 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             }
         }
     }
-
+    public boolean isFrameGenerationEnabled() {
+        return frameGenEnabled;
+            }
     public boolean isFrameGenerationSupported() {
         synchronized (lock) {
             if (nativeHandle != 0) {
