@@ -30,6 +30,7 @@ import app.gamenative.R
 import app.gamenative.service.SteamService
 import app.gamenative.display.GamescopeSettings
 import app.gamenative.neuralscale.NeuralscaleSettings
+import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.ui.component.ThemedSlider
 import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.component.settings.SettingsListDropdownSearchable
@@ -38,6 +39,7 @@ import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.theme.settingsTileColors
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import app.gamenative.utils.LsfgVkManager
+import app.gamenative.utils.ManifestComponentHelper
 import com.alorma.compose.settings.ui.SettingsGroup
 import app.gamenative.ui.component.settings.SettingsSwitch
 import com.alorma.compose.settings.ui.base.internal.LocalSettingsGroupEnabled
@@ -393,7 +395,7 @@ private fun DxWrapperRows(state: ContainerConfigState) {
                 val manifestEntry = if (state.isBionicVariant) state.dxvkManifestById[selectedId] else null
                 if (isManifestNotInstalled && manifestEntry != null) {
                     state.launchManifestContentInstall(
-                        manifestEntry,
+                        ManifestComponentHelper.packageForProton(manifestEntry, config.wineVersion),
                         ContentProfile.ContentType.CONTENT_TYPE_DXVK,
                     ) {
                         val currentConfig = KeyValueSet(config.dxwrapperConfig)
@@ -443,7 +445,7 @@ private fun DxWrapperRows(state: ContainerConfigState) {
                     val manifestEntry = if (state.isBionicVariant) state.vkd3dManifestById[selectedId] else null
                     if (isManifestNotInstalled && manifestEntry != null) {
                         state.launchManifestContentInstall(
-                            manifestEntry,
+                            ManifestComponentHelper.packageForProton(manifestEntry, config.wineVersion),
                             ContentProfile.ContentType.CONTENT_TYPE_VKD3D,
                         ) {
                             val currentConfig = KeyValueSet(config.dxwrapperConfig)
@@ -492,7 +494,8 @@ private fun NeuralscaleRows(state: ContainerConfigState) {
         NeuralscaleSettings.BACKEND_NPU_LITE to stringResource(R.string.neuralscale_backend_npu),
         NeuralscaleSettings.BACKEND_NPU_FULL to stringResource(R.string.neuralscale_backend_npu_full),
     )
-    val nsOffered = remember(nsChoices, config.neuralscaleGameApis) {
+    val nsReady = NeuralScalePayload.ready.value
+    val nsOffered = remember(nsChoices, config.neuralscaleGameApis, nsReady) {
         nsChoices.filter {
             NeuralscaleSettings.offered(it.first, nsCtx.filesDir, config.neuralscaleGameApis)
         }
