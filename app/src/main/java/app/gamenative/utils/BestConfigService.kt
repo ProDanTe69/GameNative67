@@ -128,6 +128,7 @@ object BestConfigService {
                 put("androidSdk", Build.VERSION.SDK_INT)
                 put("androidVersion", Build.VERSION.RELEASE)
                 put("appVersionCode", BuildConfig.VERSION_CODE)
+                put("appVersionName", BuildConfig.VERSION_NAME)
                 val memInfo = ActivityManager.MemoryInfo()
                 (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(memInfo)
                 if (memInfo.totalMem > 0) put("ramTotalMb", memInfo.totalMem / (1024L * 1024L))
@@ -273,13 +274,6 @@ object BestConfigService {
     ): JSONObject {
         if (matchedGpu.isEmpty()) return filteredJson
         val matched = matchedGpu.lowercase(Locale.ENGLISH)
-
-        if (GPUInformation.isAdreno6xx(context) && !matched.matches(Regex(".*adreno.*\\b6[0-9]{2}\\b.*"))) {
-            val kvs = KeyValueSet(filteredJson.optString("dxwrapperConfig", ""))
-            kvs.put("version", "1.11.1-sarek")
-            filteredJson.put("dxwrapper", "dxvk")
-            filteredJson.put("dxwrapperConfig", kvs.toString())
-        }
 
         if (GPUInformation.isAdreno85x(context) && !matched.matches(Regex(".*adreno.*\\b85[0-9]\\b.*"))) {
             val kvs = KeyValueSet(filteredJson.optString("graphicsDriverConfig", ""))
@@ -713,9 +707,19 @@ object BestConfigService {
 
         if ((dxwrapper == "dxvk" || dxwrapper == "vkd3d") && dxwrapperConfig.isNotEmpty()) {
             val kvs = KeyValueSet(dxwrapperConfig)
-            addDxWrapperRequest(kvs.get("version"), manifestDxvk, locallyAvailableDxvk, ContentProfile.ContentType.CONTENT_TYPE_DXVK)
+            val dxvkVersion = if (dxwrapper == "vkd3d") {
+                ManifestComponentHelper.dxvkForVkd3d(kvs.get("version"), ManifestComponentHelper.defaultDxvkVersion(containerVariant))
+            } else {
+                kvs.get("version")
+            }
+            addDxWrapperRequest(dxvkVersion, manifestDxvk, locallyAvailableDxvk, ContentProfile.ContentType.CONTENT_TYPE_DXVK)
             if (dxwrapper == "vkd3d") {
-                addDxWrapperRequest(kvs.get("vkd3dVersion"), manifestVkd3d, locallyAvailableVkd3d, ContentProfile.ContentType.CONTENT_TYPE_VKD3D)
+                addDxWrapperRequest(
+                    kvs.get("vkd3dVersion").ifEmpty { ManifestComponentHelper.defaultVkd3dVersion(containerVariant) },
+                    manifestVkd3d,
+                    locallyAvailableVkd3d,
+                    ContentProfile.ContentType.CONTENT_TYPE_VKD3D,
+                )
             }
         }
 
