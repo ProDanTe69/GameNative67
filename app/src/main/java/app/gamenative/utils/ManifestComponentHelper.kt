@@ -18,6 +18,7 @@ import java.util.Locale
 object ManifestComponentHelper {
     const val VKD3D_MIN_DXVK = "2.6.1-gplasync"
     private const val OLD_VULKAN_BUNDLED_DXVK = "async-1.10.3"
+    private const val GPU_ADRENO = "adreno"
     private val GAMENATIVE_BUILD = Regex("-gn\\d+(-|$)")
 
     fun parseSemVerTriplet(value: String): Triple<Int, Int, Int>? {
@@ -188,6 +189,36 @@ object ManifestComponentHelper {
         }
     }
 
+    /** Null when the renderer is unknown: the driver list is then not filtered. */
+    fun gpuFamily(renderer: String?): String? {
+        val r = renderer.orEmpty().lowercase(Locale.ENGLISH)
+        return when {
+            r.isBlank() -> null
+            "adreno" in r -> GPU_ADRENO
+            "xclipse" in r -> "xclipse"
+            "mali" in r || "immortalis" in r -> "mali"
+            "powervr" in r -> "powervr"
+            else -> "other"
+        }
+    }
+
+    /**
+     * The bundled and manifest drivers offered on this GPU. "System" and the container's
+     * [selected] version always stay, so a saved choice never drops out of the list.
+     */
+    fun graphicsDriversForGpu(
+        base: List<String>,
+        manifest: List<ManifestEntry>,
+        gpuFamily: String?,
+        selected: String,
+    ): Pair<List<String>, List<ManifestEntry>> {
+        if (gpuFamily == null) return base to manifest
+        fun keep(id: String, gpu: String?) =
+            (gpu ?: GPU_ADRENO).equals(gpuFamily, ignoreCase = true) || id.equals(selected, ignoreCase = true)
+        return base.filter { it.equals("System", ignoreCase = true) || keep(it, null) } to
+            manifest.filter { keep(it.id, it.gpu) }
+    }
+
     fun buildAvailableVersions(base: List<String>, installed: List<String>, manifest: List<ManifestEntry>, ): List<String> {
         return (base + installed + manifest.map { it.id }).distinct()
     }
@@ -243,8 +274,6 @@ object ManifestComponentHelper {
         containerVariant: String,
         graphicsDrivers: List<String>,
         graphicsDriverIndex: Int,
-        dxWrappers: List<String>,
-        dxWrapperIndex: Int,
         inspectionMode: Boolean,
         isBionicVariant: Boolean,
         dxvkVersionsBase: List<String>,
@@ -256,9 +285,6 @@ object ManifestComponentHelper {
         val isVortekLike = containerVariant.equals("glibc", ignoreCase = true) &&
             driverType in listOf("vortek", "adreno", "sd-8-elite")
 
-        val isVKD3D = StringUtils.parseIdentifier(
-            dxWrappers.getOrNull(dxWrapperIndex).orEmpty(),
-        ) == "vkd3d"
         val constrainedLabels = listOf("1.10.3", "1.10.9-sarek", "1.9.2", "async-1.10.3")
         val constrainedIds = constrainedLabels.map { StringUtils.parseIdentifier(it) }
         val useConstrained =
@@ -278,25 +304,7 @@ object ManifestComponentHelper {
             else if (isBionicVariant) dxvkOptions.muted
             else emptyList()
 
-        val (finalLabels, finalIds, finalMuted) = if (isVKD3D) {
-            val allowedIndices = ids.mapIndexedNotNull { index, id ->
-                if (isAtLeastVersion(id, 2, 1, 0)) index else null
-            }
-            if (allowedIndices.isNotEmpty()) {
-                Triple(
-                    allowedIndices.map { labels[it] },
-                    allowedIndices.map { ids[it] },
-                    if (muted.isNotEmpty()) allowedIndices.map { muted[it] } else emptyList(),
-                )
-            } else {
-                Triple(labels, ids, muted)
-            }
-        } else {
-            Triple(labels, ids, muted)
-        }
-
-        // Always return DXVK options regardless of wrapper selection (allows DXVK config even when VKD3D is selected)
-        return DxvkContext(isVortekLike, finalLabels, finalIds, finalMuted)
+        return DxvkContext(isVortekLike, labels, ids, muted)
     }
 
     fun versionExists(version: String, available: List<String>): Boolean {

@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -171,6 +172,7 @@ import app.gamenative.utils.GuestOutputTail
 import app.gamenative.utils.DebugRunParams
 import app.gamenative.utils.DebugRunParamsHolder
 import app.gamenative.utils.DotNetCoreDetector
+import app.gamenative.utils.DxWrapperSelection
 import app.gamenative.utils.ExecutableSelectionUtils
 import app.gamenative.utils.FexCodeCaches
 import app.gamenative.utils.FexCodeMaps
@@ -204,6 +206,7 @@ import app.gamenative.utils.OptimizeState
 import app.gamenative.utils.PhysXLayout
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.VcSideBySide
+import app.gamenative.utils.WineComputerName
 import app.gamenative.utils.WineMono
 import app.gamenative.utils.WineMsiCache
 import app.gamenative.utils.downloader.WinComponentDownloader
@@ -318,6 +321,7 @@ import com.winlator.PrefManager as WinlatorPrefManager
 // Always re-extract drivers and DXVK on every launch to handle cases of container corruption
 // where games randomly stop working. Set to false once corruption issues are resolved.
 private const val ALWAYS_REEXTRACT = true
+private const val LAYER_SEPARATOR = "+"
 
 // Guard to prevent duplicate game_exited events when multiple exit triggers fire simultaneously
 private val isExiting = AtomicBoolean(false)
@@ -440,6 +444,12 @@ internal fun parseScreenSize(screenSize: String): Pair<Int, Int>? {
     val height = parts[1].trim().toIntOrNull() ?: return null
     if (width <= 0 || height <= 0) return null
     return width to height
+}
+
+/** Pixels a landscape session is lifted by when the soft keyboard is up: just enough for the last touched point (in the view's own coordinates) to clear the keyboard, never more than the keyboard's height; portrait layouts keep their own arrangement. */
+internal fun landscapeImeShift(isPortrait: Boolean, imeBottom: Int, touchY: Int, viewHeight: Int): Int {
+    if (isPortrait || imeBottom <= 0) return 0
+    return (touchY - (viewHeight - imeBottom)).coerceIn(0, imeBottom)
 }
 
 internal fun portraitGameHostHeight(
@@ -740,13 +750,6 @@ fun XServerScreen(
     var showPlayingBlockedDialog by rememberSaveable { mutableStateOf(false) }
     var playingBlockedRemoteName by rememberSaveable { mutableStateOf<String?>(null) }
     var steamHostFailure by remember { mutableStateOf<String?>(null) }
-    fun shouldShowMouseCursor(): Boolean {
-        return !container.isDisableMouseInput &&
-            (!container.isTouchscreenMode || ui.currentGestureConfig.showCursorInTouchscreenMode)
-    }
-    fun applyMouseCursorVisibility() {
-        ui.xServerView?.renderer?.setCursorVisible(shouldShowMouseCursor())
-    }
     val clickHighlightPoints = remember { mutableStateListOf<app.gamenative.ui.component.HighlightPoint>() }
     val shouldTrackDisplayedFrames = remember { AtomicBoolean(false) }
     var fpsLimiterEnabled by rememberSaveable(container.id) { mutableStateOf(initialFpsLimiterEnabled(container)) }
@@ -779,7 +782,7 @@ fun XServerScreen(
     val performanceHudTouchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     // Pre-install steps and opening the container run on X11; a game follows the container's choice.
     val sessionDisplay = rememberSaveable(container.id, bootToContainer) {
-        if (bootToContainer || resolveDisplayX11(container) ||
+        if (bootToContainer || resolveDisplayX11(container) || !GameNativeDrm.isLoaded ||
             PreInstallSteps.hasPendingSteps(
                 container,
                 appId,
@@ -793,6 +796,18 @@ fun XServerScreen(
     }
     val isX11Display = sessionDisplay == SessionDisplay.X11
     val isGamescopeSession = sessionDisplay == SessionDisplay.GAMESCOPE
+    fun shouldShowMouseCursor(): Boolean {
+        return !container.isDisableMouseInput &&
+            (!container.isTouchscreenMode || ui.currentGestureConfig.showCursorInTouchscreenMode)
+    }
+    fun setMouseCursorVisible(visible: Boolean) {
+        ui.xServerView?.renderer?.setCursorVisible(visible)
+        // Gamescope draws the cursor into its own frame, so it has to be told too.
+        if (isGamescopeSession) GamescopeCommandQueue.setCursorVisible(visible)
+    }
+    fun applyMouseCursorVisibility() {
+        setMouseCursorVisible(shouldShowMouseCursor())
+    }
 
     // Use a central fpsProvider for 2 call sites
     val fpsProvider: () -> Float = {
@@ -1197,20 +1212,9 @@ fun XServerScreen(
         }
     }
 
-    val tryCapturePointer: () -> Boolean = {
-        if (!ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
-            !container.isTouchscreenMode) {
-            PluviaApp.touchpadView?.postDelayed({
-                val view = PluviaApp.touchpadView
-                if (view != null) {
-                    view.requestFocus()
-                    view.requestPointerCapture()
-                }
-            }, 100)
-            true
-        } else {
-            false
-        }
+    val tryCapturePointer: () -> Boolean = { ui.tryCapturePointer(container) }
+    DisposableEffect(Unit) {
+        onDispose { ui.cancelPointerCaptureRequest() }
     }
 
     fun scanForExternalDevices() {
@@ -1354,14 +1358,9 @@ fun XServerScreen(
             if (anchor.windowToken != null) {
                 val show = {
                     if (PrefManager.usageAnalyticsEnabled) PostHog.capture(event = analyticsEvent)
-                    val isExternalDisplaySession =
-                        (anchor.display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
-
-                    if (isExternalDisplaySession) {
-                        ui.imeInputReceiver?.showKeyboard() ?: imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
-                    } else {
-                        imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
-                    }
+                    // The receiver is an editor: it gives the IME an EditorInfo (a plain text field), without
+                    // which the keyboard opens in raw key mode and hides its language switch.
+                    ui.imeInputReceiver?.showKeyboard() ?: imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
                 }
                 if (Build.VERSION.SDK_INT > 29) {
                     anchor.postDelayed({ show() }, 500)  // Pixel/Android-12+ quirk
@@ -1461,7 +1460,7 @@ fun XServerScreen(
                 container.saveData()
                 PluviaApp.touchpadView?.setTouchscreenMouseDisabled(newValue)
                 if (newValue) {
-                    ui.xServerView?.renderer?.setCursorVisible(false)
+                    setMouseCursorVisible(false)
                 } else {
                     applyMouseCursorVisibility()
                 }
@@ -2079,12 +2078,23 @@ fun XServerScreen(
     }
 
     val isPortrait = container.isPortraitMode
+    val density = LocalDensity.current
+    val imeInsets = androidx.compose.foundation.layout.WindowInsets.ime
     // var launchedView by rememberSaveable { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
         key(isPortrait) {
         AndroidView(
         modifier = Modifier
             .fillMaxSize()
+            .offset {
+                val imeShift = landscapeImeShift(
+                    isPortrait,
+                    imeInsets.getBottom(density),
+                    ui.lastTouchY,
+                    view.height,
+                )
+                IntOffset(0, -imeShift)
+            }
             .pointerHoverIcon(PointerIcon.Default)
             .pointerInteropFilter { event ->
                 val hud = ui.performanceHudView
@@ -2160,6 +2170,8 @@ fun XServerScreen(
                         }
                     }
                 }
+
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) ui.lastTouchY = event.y.toInt()
 
                 val radialMenuHandled = PluviaApp.radialMenuCoordinator?.onHostTouchEvent(event) == true
                 if (radialMenuHandled) return@pointerInteropFilter true
@@ -2300,14 +2312,8 @@ fun XServerScreen(
                     val anchor = PluviaApp.touchpadView ?: return@setShowKeyboardCallback
                     anchor.post {
                         if (anchor.windowToken == null) return@post
-                        val isExternalDisplaySession =
-                            (anchor.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY) != android.view.Display.DEFAULT_DISPLAY
-                        if (isExternalDisplaySession) {
-                            ui.imeInputReceiver?.showKeyboard()
-                                ?: imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
-                        } else {
-                            imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
-                        }
+                        ui.imeInputReceiver?.showKeyboard()
+                            ?: imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
                     }
                 }
 
@@ -2434,7 +2440,7 @@ fun XServerScreen(
 
                         override fun onUpdateWindowContent(window: Window) {
                             if (!xServerState.value.winStarted && window.isApplicationWindow()) {
-                                if (shouldShowMouseCursor()) renderer?.setCursorVisible(true)
+                                if (shouldShowMouseCursor()) setMouseCursorVisible(true)
                                 xServerState.value.winStarted = true
                             }
                             if (!getxServer().isFlatPresentationEnabled) return
@@ -2597,18 +2603,31 @@ fun XServerScreen(
                             RedistComponents.applyForLaunch(container, appId)
 
                             BootProgress.phase(BootProgress.Phase.WINE_FILES)
-                            runBlocking {
-                                setupWineSystemFiles(
-                                    context,
-                                    firstTimeBoot,
-                                    ui.xServerView!!.getxServer().screenInfo,
-                                    xServerState,
-                                    container,
-                                    containerManager,
-                                    envVars,
-                                    contentsManager,
-                                    onExtractFileListener,
-                                    gameSession = !bootToContainer,
+                            // Read before the prefix's registry files can be replaced from a template.
+                            val systemRegFile = File(container.rootDir, ".wine/system.reg")
+                            val computerName = WineComputerName.storedName(systemRegFile)
+                            try {
+                                runBlocking {
+                                    setupWineSystemFiles(
+                                        context,
+                                        firstTimeBoot,
+                                        ui.xServerView!!.getxServer().screenInfo,
+                                        xServerState,
+                                        container,
+                                        containerManager,
+                                        envVars,
+                                        contentsManager,
+                                        onExtractFileListener,
+                                        gameSession = !bootToContainer,
+                                    )
+                                }
+                            } finally {
+                                // After the registry files are in place, and before anything boots Wine. Also when
+                                // setup fails, so the next launch does not read the template's name as the stored one.
+                                WineComputerName.keepStoredName(
+                                    File(container.rootDir, ".wine/user.reg"),
+                                    systemRegFile,
+                                    computerName,
                                 )
                             }
                             if (isGamescopeSession) {
@@ -2689,7 +2708,7 @@ fun XServerScreen(
                             // Where DXVK keeps this game's pipeline cache, for the session's compile count.
                             SessionPerfSampler.armStateCache(
                                 envVars.get("DXVK_STATE_CACHE_PATH").takeIf {
-                                    container.dxWrapper?.contains("dxvk") == true && envVars.get("DXVK_STATE_CACHE") != "0"
+                                    xServerState.value.dxwrapper.contains("dxvk") && envVars.get("DXVK_STATE_CACHE") != "0"
                                 },
                                 container.executablePath,
                             )
@@ -5834,7 +5853,7 @@ private fun exit(
     // The panel listener is session-wide, so both display types drop it here.
     releasePanelRefreshListener()
 
-    GameNativeDrm.nativeStop()
+    if (GameNativeDrm.isLoaded) GameNativeDrm.nativeStop()
     PluviaApp.shutdownEnvironment()
     EaLaunchSupport.stop()
 
@@ -6269,22 +6288,23 @@ private suspend fun setupWineSystemFiles(
     // Always refresh components files
     refreshComponentsFiles(context)
 
-    // Normalize dxwrapper for state (dxvk includes version for extraction switch)
-    if (xServerState.value.dxwrapper == "dxvk") {
-        xServerState.value = xServerState.value.copy(
-            dxwrapper = "dxvk-" + xServerState.value.dxwrapperConfig?.get("version"),
-        )
+    val layers = DxWrapperSelection.layers(
+        xServerState.value.dxwrapper,
+        xServerState.value.dxwrapperConfig ?: KeyValueSet(),
+        container.graphicsDriver,
+        ::oldVulkan,
+        ManifestComponentHelper.defaultVkd3dVersion(container.containerVariant),
+        ManifestComponentHelper.defaultDxvkVersion(container.containerVariant),
+    )
+    val dxwrapper = if (layers == null) {
+        dxWrapperForProton(context, container, contentsManager, xServerState.value.dxwrapper)
+    } else {
+        listOfNotNull(
+            dxWrapperForProton(context, container, contentsManager, "dxvk-${layers.dxvk}"),
+            layers.vkd3d?.let { dxWrapperForProton(context, container, contentsManager, "vkd3d-$it") },
+        ).joinToString(LAYER_SEPARATOR)
     }
-
-    // Also normalize VKD3D to include version like vkd3d-<version>
-    if (xServerState.value.dxwrapper == "vkd3d") {
-        xServerState.value = xServerState.value.copy(
-            dxwrapper = "vkd3d-" + xServerState.value.dxwrapperConfig?.get("vkd3dVersion").orEmpty()
-                .ifEmpty { ManifestComponentHelper.defaultVkd3dVersion(container.containerVariant) },
-        )
-    }
-
-    val dxwrapper = dxWrapperForProton(context, container, contentsManager, xServerState.value.dxwrapper)
+    if (layers != null) xServerState.value = xServerState.value.copy(dxwrapper = dxwrapper)
     val arm64DxWrapperOnX64 = !container.wineVersion.contains("arm64ec", ignoreCase = true) && listOf("d3d11.dll", "d3d12.dll").any {
         isArm64Pe(File(imageFs.rootDir, ImageFs.WINEPREFIX + "/drive_c/windows/system32/$it"))
     }
@@ -6660,6 +6680,12 @@ private suspend fun applyDxWrapper(
     return true
 }
 
+/** The DXVK version in a launch wrapper string such as "dxvk-3.2.1-gn2-1+vkd3d-3.2-0", else the stored one. */
+private fun loadedDxvkVersion(dxwrapper: String, config: KeyValueSet): String =
+    dxwrapper.split(LAYER_SEPARATOR).first().takeIf { it.startsWith("dxvk-") }?.substringAfter("dxvk-") ?: config.get("version")
+
+private fun oldVulkan(): Boolean = GPUHelper.vkGetApiVersionSafe() < GPUHelper.vkMakeVersion(1, 3, 0)
+
 private fun isArm64Build(context: Context, profile: ContentProfile): Boolean {
     val dll = profile.fileList?.firstOrNull { it.target.startsWith("\${system32}/") && it.target.endsWith(".dll") } ?: return false
     return isArm64Pe(ContentsManager.getSourceFile(context, profile, dll.source))
@@ -6699,7 +6725,7 @@ private suspend fun extractDXWrapperFiles(
     } else {
         dxwrapper.substringBefore('-')
     }
-    if (firstTimeBoot && splitDxWrapper != "vkd3d" && !container.isOverlay) cloneOriginalDllFiles(imageFs, *dlls)
+    if (firstTimeBoot && !container.isOverlay) cloneOriginalDllFiles(imageFs, *dlls)
     val rootDir = imageFs.getRootDir()
     val windowsDir = File(rootDir, ImageFs.WINEPREFIX + "/drive_c/windows")
 
@@ -6720,39 +6746,36 @@ private suspend fun extractDXWrapperFiles(
                 "$assetDir/ddraw.tzst", windowsDir, onExtractFileListener,
             )
         }
-        "vkd3d" -> {
-            Timber.i("Extracting VKD3D D3D12 DLLs for dxwrapper: $dxwrapper")
-            // Determine graphics driver to choose DXVK version
-            val vortekLike = container.graphicsDriver == "vortek" || container.graphicsDriver == "adreno" || container.graphicsDriver == "sd-8-elite"
-            val dxwrapperConfig = DXVKHelper.parseConfig(container.dxWrapperConfig)
-            val dxvkVersionForVkd3d = if (vortekLike && GPUHelper.vkGetApiVersionSafe() < GPUHelper.vkMakeVersion(1, 3, 0)) {
-                "1.10.3"
+        else -> {
+            val parts = dxwrapper.split(LAYER_SEPARATOR)
+            val vkd3d = parts.firstOrNull { it.startsWith("vkd3d-") }
+            val dxvk = parts.firstOrNull { !it.startsWith("vkd3d-") } ?: dxWrapperForProton(
+                context, container, contentsManager,
+                "dxvk-" + DxWrapperSelection.layers(
+                    DxWrapperSelection.VKD3D, DXVKHelper.parseConfig(container.dxWrapperConfig), container.graphicsDriver, ::oldVulkan,
+                    defaultDxvk = ManifestComponentHelper.defaultDxvkVersion(container.containerVariant),
+                )!!.dxvk,
+            )
+            Timber.i("Extracting DXVK/D8VK DLLs for dxwrapper: $dxwrapper")
+            // DXVK 2.x ships no d3d10.dll / d3d10_1.dll: put Wine's back so a 1.x copy left from an earlier
+            // version does not import D3D10CoreCreateDevice@20 from the new d3d10core.dll. A 1.x package overwrites them again.
+            val restored = if (vkd3d == null) {
+                arrayOf("d3d10.dll", "d3d10_1.dll", "d3d12.dll", "d3d12core.dll", "ddraw.dll")
             } else {
-                ManifestComponentHelper.dxvkForVkd3d(
-                    dxwrapperConfig.get("version"),
-                    ManifestComponentHelper.defaultDxvkVersion(container.containerVariant),
-                )
+                arrayOf("d3d10.dll", "d3d10_1.dll", "ddraw.dll")
             }
-            Timber.i("Extracting VKD3D DX version for dxwrapper: $dxvkVersionForVkd3d")
-            val dxvk = dxWrapperForProton(context, container, contentsManager, "dxvk-$dxvkVersionForVkd3d")
-            val dxvkFallback = ManifestComponentHelper.bundledDxvkFallback(dxvkVersionForVkd3d, true, DefaultVersion.DXVK_BUNDLED)
-            val dxvkApplied = applyDxWrapper(
+            restoreOriginalDllFiles(context, container, containerManager, imageFs, *restored)
+            val dxvkFallback = ManifestComponentHelper.bundledDxvkFallback(
+                dxvk.substringAfter('-'), vkd3d != null, DefaultVersion.DXVK_BUNDLED,
+            )
+            dxWrapperApplied = applyDxWrapper(
                 context, container, contentsManager, dxvk, "dxvk-$dxvkFallback", windowsDir, onExtractFileListener,
             )
-            dxWrapperApplied = applyDxWrapper(
-                context, container, contentsManager, dxwrapper, "vkd3d-${DefaultVersion.VKD3D_BUNDLED}", windowsDir, onExtractFileListener,
-            ) && dxvkApplied
-        }
-        else -> {
-            // This block handles dxvk-VERSION strings
-            Timber.i("Extracting DXVK/D8VK DLLs for dxwrapper: $dxwrapper")
-            restoreOriginalDllFiles(context, container, containerManager, imageFs, "d3d12.dll", "d3d12core.dll", "ddraw.dll")
-            val dxvkFallback = ManifestComponentHelper.bundledDxvkFallback(
-                dxwrapper.substringAfter('-'), false, DefaultVersion.DXVK_BUNDLED,
-            )
-            dxWrapperApplied = applyDxWrapper(
-                context, container, contentsManager, dxwrapper, "dxvk-$dxvkFallback", windowsDir, onExtractFileListener,
-            )
+            if (vkd3d != null) {
+                dxWrapperApplied = applyDxWrapper(
+                    context, container, contentsManager, vkd3d, "vkd3d-${DefaultVersion.VKD3D_BUNDLED}", windowsDir, onExtractFileListener,
+                ) && dxWrapperApplied
+            }
             extractDXWrapperComponent(context, "d8vk-${DefaultVersion.D8VK}", windowsDir, onExtractFileListener)
         }
     }
@@ -7015,8 +7038,9 @@ private suspend fun extractGraphicsDriverFiles(
             sentinel.writeText(cacheId)
         }
         if (dxwrapper.contains("dxvk")) {
-            DXVKHelper.setEnvVars(context, dxwrapperConfig, envVars)
-        } else if (dxwrapper.contains("vkd3d")) {
+            DXVKHelper.setEnvVars(context, dxwrapperConfig, envVars, loadedDxvkVersion(dxwrapper, dxwrapperConfig))
+        }
+        if (dxwrapper.contains("vkd3d")) {
             DXVKHelper.setVKD3DEnvVars(context, dxwrapperConfig, envVars)
         }
 
@@ -7144,13 +7168,13 @@ private suspend fun extractGraphicsDriverFiles(
         val rootDir: File? = imageFs.getRootDir()
 
         if (dxwrapper.contains("dxvk")) {
-            DXVKHelper.setEnvVars(context, dxwrapperConfig, envVars)
-            val version = dxwrapperConfig.get("version")
-            if (version == "1.11.1-sarek") {
+            DXVKHelper.setEnvVars(context, dxwrapperConfig, envVars, loadedDxvkVersion(dxwrapper, dxwrapperConfig))
+            if (dxwrapper.split(LAYER_SEPARATOR).first() == "dxvk-1.11.1-sarek") {
                 Timber.tag("GraphicsDriverExtraction").d("Disabling Wrapper PATCH_OPCONSTCOMP SPIR-V pass")
                 envVars.put("WRAPPER_NO_PATCH_OPCONSTCOMP", "1")
             }
-        } else if (dxwrapper.contains("vkd3d")) {
+        }
+        if (dxwrapper.contains("vkd3d")) {
             DXVKHelper.setVKD3DEnvVars(context, dxwrapperConfig, envVars)
         }
 
